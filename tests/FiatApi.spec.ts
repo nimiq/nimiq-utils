@@ -42,13 +42,13 @@ const referenceHistoricRatesCryptoCompareLegacy = new Map([
 // Note: CoinGecko's public api only allows fetching historic rates for the last 365 days. Therefore, this test vector
 // needs to be updated on a regular basis.
 const referenceHistoricRatesCoinGecko = new Map([
-    [new Date('2024-10-01T00:00:00.000Z').getTime(), { usd: 63_371.32651243254, crc: 32_944_851.514018305 }],
-    [new Date('2024-10-01T01:00:00.000Z').getTime(), { usd: 63_501.04284259247, crc: 33_012_287.142578546 }],
-    [new Date('2024-10-01T02:00:00.000Z').getTime(), { usd: 63_419.78842455574, crc: 32_970_045.408273797 }],
+    [new Date('2026-06-01T00:00:00.000Z').getTime(), { usd: 73_598.6681238158, crc: 33_588_224.17166582 }],
+    [new Date('2026-06-01T01:00:00.000Z').getTime(), { usd: 73_812.80827225297, crc: 33_685_951.311208084 }],
+    [new Date('2026-06-01T02:00:00.000Z').getTime(), { usd: 73_232.80961018057, crc: 33_421_257.32179811 }],
 
-    [new Date('2025-01-01T00:00:00.000Z').getTime(), { usd: 93_504.13056022623, crc: 47_659_055.346547306 }],
-    [new Date('2025-01-02T00:00:00.000Z').getTime(), { usd: 94_391.07877439166, crc: 48_111_132.85130743 }],
-    [new Date('2025-01-03T00:00:00.000Z').getTime(), { usd: 96_894.10388881556, crc: 49_386_924.752129294 }],
+    [new Date('2026-09-01T00:00:00.000Z').getTime(), { usd: 78_552.77932895812, crc: 35_325_184.864232466 }],
+    [new Date('2026-09-02T00:00:00.000Z').getTime(), { usd: 77_416.44110979848, crc: 34_814_173.56707638 }],
+    [new Date('2026-09-03T00:00:00.000Z').getTime(), { usd: 77_297.13347191992, crc: 34_679_358.93217687 }],
 ]);
 
 // Clear any remaining RateLimitScheduler timeouts after each test.
