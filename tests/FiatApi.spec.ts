@@ -177,7 +177,9 @@ function describeProviderTests(provider: Provider, coinGeckoProxyInfo?: CoinGeck
 }
 
 describe('FiatApi', () => {
-    describe('CryptoCompare Provider', () => {
+    // CryptoCompare (now CoinDesk Data) requires an API key for all endpoints since late 2026, and responds with
+    // "API key required" otherwise. Skip its tests until API key support is added or the providers get removed.
+    describe.skip('CryptoCompare Provider', () => {
         describeProviderTests(Provider.CryptoCompare);
 
         it('can be combined with CryptoCompareLegacy to get older rates than supported by CryptoCompare', async () => {
@@ -204,7 +206,7 @@ describe('FiatApi', () => {
         }, 10_000);
     });
 
-    describe('CryptoCompare Legacy Provider', () => describeProviderTests(Provider.CryptoCompareLegacy));
+    describe.skip('CryptoCompare Legacy Provider', () => describeProviderTests(Provider.CryptoCompareLegacy));
     describe('CoinGecko Provider', () => describeProviderTests(Provider.CoinGecko));
 
     const {
