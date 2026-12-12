@@ -4,6 +4,7 @@
 
 /* global jest, beforeEach, afterEach, describe, it, xit, expect */
 
+import * as dotenv from 'dotenv';
 import {
     BridgeableFiatCurrency,
     CryptoCurrency,
@@ -17,6 +18,8 @@ import {
     setCoinGeckoApiUrl,
     setCoinGeckoApiExtraHeader,
 } from '../src/fiat-api/FiatApi';
+
+dotenv.config();
 
 const referenceHistoricRatesCryptoCompare = new Map([
     [new Date('2024-10-01T00:00:00.000Z').getTime(), { usd: 63_332.7776140374, crc: 32_909_989.0116007 }],
@@ -117,19 +120,23 @@ async function testHistoricExchangeRates(
     }
 }
 
-type CoinGeckoProxyInfo = { url: string, authHeaderName: string, authToken: string };
+type CoinGeckoCustomApiInfo = { url: string, authHeaderName?: string, authToken?: string };
 function describeProviderTests(provider: Provider): void;
-function describeProviderTests(provider: Provider.CoinGecko, coinGeckoProxyInfo?: CoinGeckoProxyInfo): void;
-function describeProviderTests(provider: Provider, coinGeckoProxyInfo?: CoinGeckoProxyInfo) {
-    if (coinGeckoProxyInfo) {
-        const { url, authHeaderName, authToken } = coinGeckoProxyInfo;
+function describeProviderTests(provider: Provider.CoinGecko, coinGeckoCustomApiInfo?: CoinGeckoCustomApiInfo): void;
+function describeProviderTests(provider: Provider, coinGeckoCustomApiInfo?: CoinGeckoCustomApiInfo) {
+    if (coinGeckoCustomApiInfo) {
+        const { url, authHeaderName, authToken } = coinGeckoCustomApiInfo;
         beforeAll(() => {
             setCoinGeckoApiUrl(url);
-            setCoinGeckoApiExtraHeader(authHeaderName, authToken);
+            if (authHeaderName && authToken) {
+                setCoinGeckoApiExtraHeader(authHeaderName, authToken);
+            }
         });
         afterAll(() => {
             setCoinGeckoApiUrl(); // reset
-            setCoinGeckoApiExtraHeader(authHeaderName, false); // remove
+            if (authHeaderName) {
+                setCoinGeckoApiExtraHeader(authHeaderName, false); // remove
+            }
         });
     }
 
@@ -138,7 +145,7 @@ function describeProviderTests(provider: Provider, coinGeckoProxyInfo?: CoinGeck
     // the timeout accordingly. In CI, still allow a few retries for the public CoinGecko API, as CI runners might share
     // their IP, and thus CoinGecko's rate limit, with other users.
     const isCI = !!process.env.CI;
-    const isPublicCoinGecko = provider === Provider.CoinGecko && !coinGeckoProxyInfo;
+    const isPublicCoinGecko = provider === Provider.CoinGecko && !coinGeckoCustomApiInfo;
     const itUnlessPublicCoinGeckoCI = !isPublicCoinGecko || !isCI ? it : xit;
     const timeout = !isPublicCoinGecko ? 15_000 : isCI ? 60_000 : 300_000;
 
@@ -210,17 +217,21 @@ describe('FiatApi', () => {
     describe.skip('CryptoCompare Legacy Provider', () => describeProviderTests(Provider.CryptoCompareLegacy));
     describe('CoinGecko Provider', () => describeProviderTests(Provider.CoinGecko));
 
+    // Optionally, test against a custom CoinGecko API endpoint, e.g. a proxy, for example
+    // https://coingecko-proxy.je-cf9.workers.dev/api/v3. Optionally, an authorization header can be set for it.
     const {
-        COINGECKO_PROXY_AUTHORIZATION_HEADER: coinGeckoProxyAuthHeaderName,
-        CI_AUTHORIZATION_TOKEN: coinGeckoProxyAuthToken,
+        COINGECKO_API_URL: coinGeckoCustomApiUrl,
+        COINGECKO_PROXY_AUTHORIZATION_HEADER: coinGeckoCustomApiAuthHeaderName,
+        CI_AUTHORIZATION_TOKEN: coinGeckoCustomApiAuthToken,
     } = process.env || {};
-    if (coinGeckoProxyAuthHeaderName && coinGeckoProxyAuthToken) {
-        describe('CoinGecko Provider via Proxy', () => describeProviderTests(Provider.CoinGecko, {
-            url: 'https://nq-coingecko-proxy.deno.dev/api/v3',
-            authHeaderName: coinGeckoProxyAuthHeaderName,
-            authToken: coinGeckoProxyAuthToken,
+    if (coinGeckoCustomApiUrl) {
+        describe('CoinGecko Provider via custom API URL', () => describeProviderTests(Provider.CoinGecko, {
+            url: coinGeckoCustomApiUrl,
+            authHeaderName: coinGeckoCustomApiAuthHeaderName,
+            authToken: coinGeckoCustomApiAuthToken,
         }));
     } else {
-        console.warn('Tests for FiatApi CoinGecko Provider via Proxy were skipped.'); // eslint-disable-line no-console
+        // eslint-disable-next-line no-console
+        console.warn('Tests for FiatApi CoinGecko Provider via custom API URL were skipped.');
     }
 });

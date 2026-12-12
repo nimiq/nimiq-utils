@@ -18,8 +18,10 @@ jobs:
       run: yarn
     - name: Run
       env:
-      #   COINGECKO_PROXY_AUTHORIZATION_HEADER: ${{ secrets.COINGECKO_PROXY_AUTHORIZATION_HEADER }}
-      #   CI_AUTHORIZATION_TOKEN: ${{ secrets.CI_AUTHORIZATION_TOKEN }}
+      # For FiatApi tests against a custom CoinGecko API URL (skipped if the COINGECKO_API_URL repo variable is not set)
+        COINGECKO_API_URL: ${{ vars.COINGECKO_API_URL }}
+        COINGECKO_PROXY_AUTHORIZATION_HEADER: ${{ vars.COINGECKO_PROXY_AUTHORIZATION_HEADER }}
+        CI_AUTHORIZATION_TOKEN: ${{ secrets.CI_AUTHORIZATION_TOKEN }}
 
       # For Albatross Policy Tests
         NIMIQ_RPC_URL: ${{ secrets.NIMIQ_RPC_URL }}
