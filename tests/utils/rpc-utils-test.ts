@@ -76,7 +76,7 @@ export async function rpcCall<T = any>(
 
     const response = await fetch(options.url, fetchOptions);
     if (!response.ok) {
-        throw new Error(`HTTP error: ${JSON.stringify({ response, text: await response.text() })}.`);
+        throw new Error(`HTTP error ${response.status} ${response.statusText}: ${await response.text()}`);
     }
 
     const responseBody = await response.json();
