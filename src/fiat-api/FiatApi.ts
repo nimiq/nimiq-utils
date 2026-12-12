@@ -1222,10 +1222,16 @@ export async function fetchFiatApi<T>(
             continue;
         }
 
-        const parsedResponse: unknown | { Err: CryptoCompareError } | CryptoCompareLegacyError | null = response.body
-            // eslint-disable-next-line no-await-in-loop
-            ? await response.json() // throws if response unexpectedly not json
-            : null;
+        let parsedResponse: unknown | { Err: CryptoCompareError } | CryptoCompareLegacyError | null = null;
+        if (response.body) {
+            try {
+                parsedResponse = await response.json(); // eslint-disable-line no-await-in-loop
+            } catch (e) {
+                // Error responses are not necessarily json, e.g. CoinGecko responds with "Throttled" on 429. These are
+                // handled below based on the status code. Throw for unexpected non-json successful responses.
+                if (response.ok) throw e;
+            }
+        }
 
         // CryptoCompare provides more information about an error, if any, in the response body, which isn't necessarily
         // reflected in the HTTP status code. While the legacy min-api responded with status code 200 even on errors,
