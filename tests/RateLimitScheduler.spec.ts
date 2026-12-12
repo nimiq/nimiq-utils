@@ -46,7 +46,7 @@ async function setupScheduler(
         // for example ensuring that there are still a minimum amount of seconds remaining in the current minute, to be
         // able to reach the limit per minute, given the limit per second.
         const minimumRemainingSecondsInMinute = limits.minute && limits.second
-            ? Math.ceil(limits.minute / limits.second) + /* extra buffer */ 1
+            ? Math.ceil(limits.minute / limits.second) + /* extra buffer */ 2
             : 0;
         await waitForNewSecondOrMinute(minimumRemainingSecondsInMinute);
     }
@@ -106,6 +106,8 @@ describe('RateLimitScheduler', () => {
         };
         const taskCount = 50;
         const setup = await setupScheduler(limits, taskCount);
+        // Check in the middle of each second, to not race against the scheduler's timers at the start of each second.
+        await wait(500);
         for (let i = 1; i <= 3; ++i) {
             expect(setup.taskExecutions).toBe(i * limits.second);
             await wait(1000); // eslint-disable-line no-await-in-loop
@@ -114,11 +116,11 @@ describe('RateLimitScheduler', () => {
         await wait(1000);
         expect(setup.taskExecutions).toBe(limits.minute); // still rate limited
         await waitForNewSecondOrMinute(60); // enforce waiting for new minute
-        await wait(10); // extra time to make sure that the scheduler did also already run
+        await wait(500); // extra time to make sure that the scheduler did also already run
         expect(setup.taskExecutions).toBe(limits.minute + limits.second);
         await wait(1000);
         expect(setup.taskExecutions).toBe(taskCount);
-    }, 65000);
+    }, 75000); // waits up to ~6s in setup, then for the next minute, plus some extra time
 
     it('can rate limit parallel tasks', async () => {
         const limits = { parallel: 5 };
