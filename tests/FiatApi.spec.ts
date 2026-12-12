@@ -135,11 +135,12 @@ function describeProviderTests(provider: Provider, coinGeckoProxyInfo?: CoinGeck
 
     // In CI, reduce CoinGecko tests on the public, non-proxied API to only run as little requests as allowed without
     // running into the rate limit (~5/min), to avoid long running CI actions. Locally, allow such tests and increase
-    // the timeout accordingly.
+    // the timeout accordingly. In CI, still allow a few retries for the public CoinGecko API, as CI runners might share
+    // their IP, and thus CoinGecko's rate limit, with other users.
     const isCI = !!process.env.CI;
     const isPublicCoinGecko = provider === Provider.CoinGecko && !coinGeckoProxyInfo;
     const itUnlessPublicCoinGeckoCI = !isPublicCoinGecko || !isCI ? it : xit;
-    const timeout = !isPublicCoinGecko || isCI ? 15_000 : 300_000;
+    const timeout = !isPublicCoinGecko ? 15_000 : isCI ? 60_000 : 300_000;
 
     // Tests for current rates
     itUnlessPublicCoinGeckoCI(
