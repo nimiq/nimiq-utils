@@ -56,4 +56,10 @@ module.exports = {
         // Allow importing TS files without extension, as Rollup takes care of that
         'import/extensions': 'off',
     },
+    overrides: [{
+        files: ['**/*.spec.ts'],
+        rules: {
+            'no-console': 'off',
+        },
+    }],
 };
