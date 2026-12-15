@@ -7,7 +7,7 @@
   "license": "Apache-2.0",
   "main": "dist/main.cjs",
   "module": "dist/main.mjs",
-  "types": "types/index.d.ts",
+  "types": "dist/main.d.ts",
   "sideEffects": false,
   "scripts": {
     "build": "yarn lint && unbuild",
@@ -18,8 +18,7 @@
     "pr": "yarn test && yarn build"
   },
   "files": [
-    "dist",
-    "types"
+    "dist"
   ],
   "exports": {
     ".": {
