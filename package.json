@@ -11,7 +11,7 @@
   "sideEffects": false,
   "scripts": {
     "build": "yarn lint && unbuild",
-    "lint": "eslint src/**/*.ts tests/**/*.ts",
+    "lint": "eslint \"src/**/*.ts\" \"tests/**/*.ts\"",
     "lint:fix": "yarn run lint --fix",
     "test": "jest",
     "test:update": "jest --updateSnapshot",
