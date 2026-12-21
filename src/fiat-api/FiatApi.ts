@@ -5,7 +5,8 @@ import { RateLimitScheduler, RateLimits, RateLimitPeriod } from '../rate-limit-s
 // based on the user's IP.
 // The current recommendation is to use CryptoCompare as provider.
 // - CryptoCompare's rate limits are significantly more generous than for example CoinGecko's.
-// - CoinGecko does not allow fetching historic rates past the last 365 days on the free API.
+// - CoinGecko does not allow fetching historic rates past the last 365 days on the free API, and limits how far hourly
+//   data dates back depending on the plan, see setCoinGeckoApiUrl.
 // - CryptoCompare's legacy min-api is deprecated (see https://developers.ccdata.io/documentation/data-api/introduction)
 //   but still usable with some limitations:
 //   > Historic rates for NIM are only supported for time ranges before November 2024, as after that, the reported
@@ -556,12 +557,31 @@ const ONE_MINUTE = 60 * ONE_SECOND;
 const ONE_HOUR = 60 * ONE_MINUTE;
 const ONE_DAY = 24 * ONE_HOUR;
 
+// Starting January 20, 2027, CoinGecko limits how far hourly historic rates date back, depending on the plan: 90 days
+// for the public API, 365 days for Basic, 730 days for Analyst, 1460 days for Lite, and since 2018 for higher plans.
+// Requests for older hourly data result in an error. Daily data is not affected by these limits.
+// See https://support.coingecko.com/articles/6817687098
+const COINGECKO_HOURLY_DATA_LIMIT_PUBLIC = 90 * ONE_DAY;
+const COINGECKO_HOURLY_DATA_LIMIT_ANALYST = 730 * ONE_DAY;
+let _coinGeckoHourlyDataLimit = COINGECKO_HOURLY_DATA_LIMIT_PUBLIC;
+
 /**
  * @param url The URL to the CoinGecko v3 API.
  * @param rateLimits Custom rate limits for the specified API endpoint. Unset limits are considered infinite.
+ * @param hourlyDataLimit Maximum age in milliseconds of hourly historic rates available at the specified API endpoint,
+ *  which depends on the CoinGecko plan. For older historic rates, daily data is used. By default, the limit of the
+ *  public API (90 days) is assumed for the default url, and the limit of the Analyst plan (730 days) for custom urls.
+ *  Can be set to Infinity for plans without a limit.
  */
-export function setCoinGeckoApiUrl(url = API_URL_COINGECKO_DEFAULT, rateLimits: RateLimits = _coingeckoRateLimits) {
+export function setCoinGeckoApiUrl(
+    url = API_URL_COINGECKO_DEFAULT,
+    rateLimits: RateLimits = _coingeckoRateLimits,
+    hourlyDataLimit = url === API_URL_COINGECKO_DEFAULT
+        ? COINGECKO_HOURLY_DATA_LIMIT_PUBLIC
+        : COINGECKO_HOURLY_DATA_LIMIT_ANALYST,
+) {
     API_URL_COINGECKO = url;
+    _coinGeckoHourlyDataLimit = hourlyDataLimit;
     _rateLimitSchedulers[Provider.CoinGecko].setRateLimits(rateLimits);
 }
 
@@ -745,7 +765,9 @@ export type CryptoCompareHistoryOptions = {
  * Unauthorized errors. The time resolution of returned data depends on the chosen range. CoinGecko provides minutely
  * for ranges within 1 day from the current time, hourly data for any ranges between 1 day and 90 days (do not need to
  * be within 90 days from current time) and daily for ranges above 90 days. Note that minutely data is ~5-10 minutes
- * apart, hourly data about an hour.
+ * apart, hourly data about an hour. Daily data is at midnight UTC.
+ * Hourly data is only available up to a maximum age, see setCoinGeckoApiUrl. For ranges starting before that, daily
+ * data is returned for the entire range, which can be empty for ranges shorter than a day.
  */
 export async function getHistoricExchangeRatesByRange<P extends Provider = Provider.CryptoCompare>(
     cryptoCurrency: CryptoCurrency,
@@ -912,9 +934,12 @@ export async function getHistoricExchangeRatesByRange<P extends Provider = Provi
             // Also note that for CoinGecko, we're not implementing handling for the first available history entry, as
             // CoinGecko is only of limited use anyway as it only allows accessing the data of the last 365 days on the
             // public API.
+            // By default, CoinGecko chooses the time resolution automatically based on the length of the range. Request
+            // daily data explicitly, if hourly data is not available anymore.
+            const isHourlyDataAvailable = from * 1000 >= _getCoinGeckoHourlyDataStart();
             providerHistoricRatesPromise = fetchFiatApi<{ prices: Array<[number, number]> }>(
                 `${API_URL_COINGECKO}/coins/${coinId}/market_chart/range`
-                + `?vs_currency=${vsCurrency}&from=${from}&to=${to}`,
+                + `?vs_currency=${vsCurrency}&from=${from}&to=${to}${isHourlyDataAvailable ? '' : '&interval=daily'}`,
                 provider,
             ).then(({ prices }) => prices);
             break;
@@ -993,20 +1018,38 @@ export async function getHistoricExchangeRates<P extends Provider = Provider.Cry
             break;
         case Provider.CoinGecko: {
             // To get the best possible time resolution, we split the timestamps into a chunk within at most 1 day from
-            // now and the rest into additional 90 day chunks, see notes on getHistoricExchangeRatesByRange.
+            // now and the rest into additional 90 day chunks, see notes on getHistoricExchangeRatesByRange. Timestamps
+            // for which no hourly data is available anymore are requested separately, as a single chunk of daily data.
             const now = Date.now();
             const chunks: Array<{ start: number, end: number }> = [];
-            let timestampIndex = timestamps.length - 1;
+            // Prices are ~1h apart, choose margin such we get earlier and later data point for interpolation.
+            const hourlyDataMargin = 1.5 * ONE_HOUR;
+            // Additional 30 minutes, such that hourly chunks are clearly within the limit when they're requested.
+            const firstHourlyTimestamp = _getCoinGeckoHourlyDataStart() + hourlyDataMargin + 30 * ONE_MINUTE;
+            const dailyTimestamps = timestamps.filter((timestamp) => timestamp < firstHourlyTimestamp);
+            const recentTimestamps = timestamps.slice(dailyTimestamps.length);
+            let timestampIndex = recentTimestamps.length - 1;
+
+            // Create chunk of daily data
+            if (dailyTimestamps.length) {
+                // Prices are 1 day apart, choose margin such we get earlier and later data point for interpolation.
+                const dailyDataMargin = ONE_DAY + ONE_HOUR;
+                chunks.push({
+                    start: dailyTimestamps[0] - dailyDataMargin,
+                    end: dailyTimestamps[dailyTimestamps.length - 1] + dailyDataMargin,
+                });
+            }
 
             // Create one day chunk
             const disableMinutelyData = 'disableMinutelyData' in options ? !!options.disableMinutelyData : false;
-            if (!disableMinutelyData && now - timestamps[timestamps.length - 1] < ONE_DAY - 15 * ONE_MINUTE) {
+            const newestTimestampAge = now - recentTimestamps[recentTimestamps.length - 1]; // NaN if there is none
+            if (!disableMinutelyData && newestTimestampAge < ONE_DAY - 15 * ONE_MINUTE) {
                 // Has a timestamp within last day (minus safety margin in case our clock is slightly off).
                 // As one day is calculated from now and not from the timestamp, we have to account for the difference
                 // between now and the timestamp.
-                const maxChunkLength = ONE_DAY - 15 * ONE_MINUTE - (now - timestamps[timestamps.length - 1]);
+                const maxChunkLength = ONE_DAY - 15 * ONE_MINUTE - newestTimestampAge;
                 const { chunk, searchEndIndex } = _findCoinGeckoTimestampChunk(
-                    timestamps,
+                    recentTimestamps,
                     timestampIndex,
                     maxChunkLength,
                     // Prices are 5-10 min apart, choose margin such we get earlier&later data point for interpolation.
@@ -1019,11 +1062,10 @@ export async function getHistoricExchangeRates<P extends Provider = Provider.Cry
             // Create additional 90 day chunks
             while (timestampIndex >= 0) {
                 const { chunk, searchEndIndex } = _findCoinGeckoTimestampChunk(
-                    timestamps,
+                    recentTimestamps,
                     timestampIndex,
                     90 * ONE_DAY,
-                    // Prices are ~1h apart, chose margin such we get earlier and later data point for interpolation.
-                    1.5 * ONE_HOUR,
+                    hourlyDataMargin,
                 );
                 chunks.push(chunk);
                 timestampIndex = searchEndIndex;
@@ -1094,6 +1136,11 @@ function _parseCryptoCompareHistoryOptions(options: CryptoCompareHistoryOptions)
         days: ONE_DAY,
     }[interval] * aggregate;
     return { interval, aggregate, aggregatedIntervalTime };
+}
+
+/** Time since when hourly historic rates are available on CoinGecko, with a day of safety margin to the limit. */
+function _getCoinGeckoHourlyDataStart() {
+    return Date.now() - (_coinGeckoHourlyDataLimit - ONE_DAY);
 }
 
 function _findCoinGeckoTimestampChunk(
